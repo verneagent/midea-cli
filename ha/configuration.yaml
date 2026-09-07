@@ -1,0 +1,36 @@
+# Loads default set of integrations. Do not remove.
+default_config:
+
+# Load frontend themes from the themes folder
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+shell_command:
+  midea_south_on: "/config/midea-run.sh on 南卧"
+  midea_south_off: "/config/midea-run.sh off 南卧"
+  midea_south_temp: "/config/midea-run.sh temp {{ temp }} 南卧"
+  midea_south_mode: "/config/midea-run.sh mode {{ mode }} 南卧"
+  midea_north_on: "/config/midea-run.sh on 北卧"
+  midea_north_off: "/config/midea-run.sh off 北卧"
+  midea_north_temp: "/config/midea-run.sh temp {{ temp }} 北卧"
+  midea_north_mode: "/config/midea-run.sh mode {{ mode }} 北卧"
+  midea_humidity: "/config/midea-run.sh humidity {{ room }}"
+  midea_outdoor: "/config/midea-run.sh status {{ room }}"
+  midea_llm: "/config/midea-venv/bin/python /config/midea-llm.py {{ query }}"
+
+input_text:
+  voice_last_cmd:
+    name: 上次语音指令
+    initial: ""
+    max: 50
+  test_trigger:
+    name: 调试触发
+    initial: ""
+    max: 50
+
+climate:
+  - platform: midea_ac

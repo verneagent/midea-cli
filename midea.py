@@ -9,11 +9,13 @@ MIDEA_ACCOUNT/MIDEA_PASSWORD, or the session file ~/.midea-session
 Commands:
   midea login -a <account> -p <password>   save credentials to ~/.midea-session
   midea list                               list devices (id, name, online)
-  midea status [target]                    show power/mode/temp/fan
+  midea status [target]                    show power/mode/temp/fan/indoor/outdoor temp
   midea on     [target]                    power on
   midea off    [target]                    power off
   midea temp   <N> [target]                set temperature (implies power on)
   midea mode   <auto|cool|dry|heat|fan> [target]   set mode (implies power on)
+  midea fan    <auto|low|mid|high> [target] set fan speed (implies power on)
+  midea humidity [target]            show indoor humidity
 
 target = device id, a substring of its name (e.g. 南, north), or "all"
          (default: all). Account must be a Meiju (Chinese cloud) account.
@@ -30,12 +32,16 @@ from midealocal.devices.ac.message import (
     MessageQuery,
     MessageGeneralSet,
     MessageACResponse,
+    MessageHumidityQuery,
 )
 
 CLOUD = "美的美居"
 SESSION_FILE = os.path.join(os.path.expanduser("~"), ".midea-session")
 MODES = {"auto": 1, "cool": 2, "dry": 3, "heat": 4, "fan": 5}
 MODE_NAMES = {v: k for k, v in MODES.items()}
+# 风量: 102=自动, 20=低, 60=中, 100=高 (Midea 标准百分比刻度)
+FAN_SPEEDS = {"auto": 102, "low": 20, "mid": 60, "high": 100}
+FAN_NAMES = {v: k for k, v in FAN_SPEEDS.items()}
 
 
 def _b2dec(b):
@@ -108,7 +114,16 @@ async def do_set(cloud, appliance_id, **changes):
 def fmt(name, m):
     mode = MODE_NAMES.get(getattr(m, "mode", 0), str(getattr(m, "mode", "?")))
     state = "ON" if m.power else "OFF"
-    return f"{name}: power={state} mode={mode} temp={m.target_temperature} fan={m.fan_speed}"
+    fan = getattr(m, "fan_speed", None)
+    fan_name = FAN_NAMES.get(fan, fan)
+    indoor = getattr(m, "indoor_temperature", None)
+    out = f"{name}: power={state} mode={mode} temp={m.target_temperature} fan={fan_name}"
+    if indoor is not None:
+        out += f" indoor={indoor}"
+    outdoor = getattr(m, "outdoor_temperature", None)
+    if outdoor is not None:
+        out += f" outdoor={outdoor}"
+    return out
 
 
 async def get_devices(cloud):
@@ -157,6 +172,17 @@ async def run(action, target, value, account, password):
                 if value not in MODES:
                     raise SystemExit(f"mode must be one of {', '.join(MODES)}")
                 m = await do_set(cloud, aid, power=True, mode=MODES[value])
+            elif action == "fan":
+                if value not in FAN_SPEEDS:
+                    raise SystemExit(f"fan must be one of {', '.join(FAN_SPEEDS)}")
+                m = await do_set(cloud, aid, power=True, fan_speed=FAN_SPEEDS[value])
+            elif action == "humidity":
+                m = await _transparent(cloud, aid, MessageHumidityQuery(3).serialize())
+                h = getattr(m, "indoor_humidity", None)
+                if h is None:
+                    raise SystemExit(f"{name}: no humidity data")
+                print(f"{name}: indoor_humidity={h}")
+                continue
             else:
                 raise SystemExit(f"unknown action '{action}'")
             print(fmt(name, m))
@@ -188,12 +214,12 @@ def main():
         return
     value = None
     target = None
-    if action in ("temp", "mode"):
+    if action in ("temp", "mode", "fan"):
         if not rest:
             raise SystemExit(f"{action} needs a value")
         value = rest[0]
         target = rest[1] if len(rest) > 1 else None
-    elif action in ("status", "on", "off", "list"):
+    elif action in ("status", "on", "off", "list", "humidity"):
         target = rest[0] if rest else None
     else:
         raise SystemExit(f"unknown command '{action}'. run: midea --help")

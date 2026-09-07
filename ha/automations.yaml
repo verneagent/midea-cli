@@ -1,0 +1,316 @@
+- id: voice_ac_hybrid
+  alias: 小爱语音空调(匹配优先+LLM兜底)
+  initial_state: false
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.xiaomi_lx06_51a0_conversation
+    - platform: state
+      entity_id: input_text.test_trigger
+  condition:
+    - condition: template
+      value_template: >-
+        {{ trigger.to_state.state
+           and trigger.to_state.state != states('input_text.voice_last_cmd') }}
+  action:
+    - choose:
+        # 0a) 快路径: 好热 → 开 + 24度 (最常见的指令, 跳过 LLM)
+        - conditions:
+            - condition: template
+              value_template: >-
+                {{ '南卧' in trigger.to_state.state
+                   and '好热' in trigger.to_state.state and '关' not in trigger.to_state.state }}
+          sequence:
+            - service: script.midea_south_on
+            - service: script.midea_south_temp
+              data:
+                temp: 24
+            - service: text.set_value
+              target:
+                entity_id: text.xiaomi_lx06_51a0_play_text
+              data:
+                value: "已为您打开南卧空调，温度调到24度。"
+            - service: logbook.log
+              data: {name: 语音控制, message: "南卧空调 好热→24度 (快路径)"}
+        # 0b) 快路径: 好冷 → 开 + 28度
+        - conditions:
+            - condition: template
+              value_template: >-
+                {{ '南卧' in trigger.to_state.state
+                   and '好冷' in trigger.to_state.state and '关' not in trigger.to_state.state }}
+          sequence:
+            - service: script.midea_south_on
+            - service: script.midea_south_temp
+              data:
+                temp: 28
+            - service: text.set_value
+              target:
+                entity_id: text.xiaomi_lx06_51a0_play_text
+              data:
+                value: "已为您打开南卧空调，温度调到28度。"
+            - service: logbook.log
+              data: {name: 语音控制, message: "南卧空调 好冷→28度 (快路径)"}
+        # 0c) 快路径: 北卧好热 → 开 + 24度
+        - conditions:
+            - condition: template
+              value_template: >-
+                {{ '北卧' in trigger.to_state.state
+                   and '好热' in trigger.to_state.state and '关' not in trigger.to_state.state }}
+          sequence:
+            - service: script.midea_north_on
+            - service: script.midea_north_temp
+              data:
+                temp: 24
+            - service: text.set_value
+              target:
+                entity_id: text.xiaomi_lx06_51a0_play_text
+              data:
+                value: "已为您打开北卧空调，温度调到24度。"
+            - service: logbook.log
+              data: {name: 语音控制, message: "北卧空调 好热→24度 (快路径)"}
+        # 0d) 快路径: 北卧好冷 → 开 + 28度
+        - conditions:
+            - condition: template
+              value_template: >-
+                {{ '北卧' in trigger.to_state.state
+                   and '好冷' in trigger.to_state.state and '关' not in trigger.to_state.state }}
+          sequence:
+            - service: script.midea_north_on
+            - service: script.midea_north_temp
+              data:
+                temp: 28
+            - service: text.set_value
+              target:
+                entity_id: text.xiaomi_lx06_51a0_play_text
+              data:
+                value: "已为您打开北卧空调，温度调到28度。"
+            - service: logbook.log
+              data: {name: 语音控制, message: "北卧空调 好冷→28度 (快路径)"}
+        # 1) 关键词快路径: 纯开 (南卧+开, 不含温度/模式等复杂词)
+        - conditions:
+            - condition: template
+              value_template: >-
+                {% set s = trigger.to_state.state %}
+                {{ '南卧' in s and '开' in s
+                   and not ('度' in s or '温度' in s or '模式' in s or '制冷' in s
+                            or '制热' in s or '除湿' in s or '送风' in s
+                            or '冷' in s or '热' in s or '调' in s.replace('空调', '')) }}
+          sequence:
+            - service: script.midea_south_on
+            - service: text.set_value
+              target:
+                entity_id: text.xiaomi_lx06_51a0_play_text
+              data:
+                value: "已为您打开南卧空调。"
+            - service: logbook.log
+              data: {name: 语音控制, message: "南卧空调 ON (快路径)"}
+        # 2) 关键词快路径: 纯关
+        - conditions:
+            - condition: template
+              value_template: >-
+                {% set s = trigger.to_state.state %}
+                {{ '南卧' in s and '关' in s
+                   and not ('度' in s or '温度' in s or '模式' in s or '制冷' in s
+                            or '制热' in s or '除湿' in s or '送风' in s
+                            or '冷' in s or '热' in s or '调' in s.replace('空调', '')) }}
+          sequence:
+            - service: script.midea_south_off
+            - service: text.set_value
+              target:
+                entity_id: text.xiaomi_lx06_51a0_play_text
+              data:
+                value: "已为您关闭南卧空调。"
+            - service: logbook.log
+              data: {name: 语音控制, message: "南卧空调 OFF (快路径)"}
+        # 7) LLM 兜底: 空调相关指令 → DeepSeek 解析 → 脚本自己播报结果
+        #    (含 好热/好冷 — 房间名被语音识别错成"难过"等时也能兜底到南卧)
+        - conditions:
+            - condition: template
+              value_template: >-
+                {{ '空调' in trigger.to_state.state or '南卧' in trigger.to_state.state
+                   or '北卧' in trigger.to_state.state or '温度' in trigger.to_state.state
+                   or '度' in trigger.to_state.state or '好热' in trigger.to_state.state
+                   or '好冷' in trigger.to_state.state or '风量' in trigger.to_state.state }}
+          sequence:
+            - service: shell_command.midea_llm
+              data:
+                query: "{{ trigger.to_state.state }}"
+            - service: logbook.log
+              data:
+                name: 语音控制
+                message: "LLM 处理"
+      default: []
+    - service: input_text.set_value
+      target:
+        entity_id: input_text.voice_last_cmd
+      data:
+        value: "{{ trigger.to_state.state }}"
+
+
+- id: voice_ac_query
+  alias: 小爱语音空调温度查询
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.xiaomi_lx06_51a0_conversation
+    - platform: state
+      entity_id: input_text.test_trigger
+  condition:
+    - condition: template
+      value_template: >-
+        {% set s = trigger.to_state.state or '' %}
+        {{ ('南卧' in s or '北卧' in s)
+           and not ('湿度' in s or '室外' in s or '状态' in s or '模式' in s
+                    or ('调到' in s or '调高' in s or '调低' in s or '调至' in s or '调一下' in s or '调成' in s) or '开' in s or '关' in s or '风量' in s)
+           and (('几度' in s) or ('多少度' in s) or ('温度多少' in s)) }}
+  action:
+    - variables:
+        north: "{{ '北卧' in trigger.to_state.state }}"
+        e: "{{ 'climate.bei_wo_kong_diao' if north else 'climate.nan_wo_kong_diao' }}"
+        room: "{{ '北卧' if north else '南卧' }}"
+    - service: text.set_value
+      target:
+        entity_id: text.xiaomi_lx06_51a0_play_text
+      data:
+        value: >-
+          {% set cur = state_attr(e, 'current_temperature') %}{% set setp = state_attr(e, 'temperature') %}{% set cfmt = ('%.0f'|format(cur) if (cur % 1) == 0 else '%.1f'|format(cur)) if cur is not none else none %}{{ room }}空调{% if cur is not none %}当前室温{{ cfmt }}度{% endif %}{% if setp is not none %}，设定{{ '%.0f'|format(setp) }}度{% endif %}{% if cur is none and setp is none %}暂时没有温度数据{% endif %}
+
+
+- id: voice_ac_humidity
+  alias: 小爱语音空调湿度查询
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.xiaomi_lx06_51a0_conversation
+    - platform: state
+      entity_id: input_text.test_trigger
+  condition:
+    - condition: template
+      value_template: >-
+        {% set s = trigger.to_state.state or '' %}
+        {{ ('南卧' in s or '北卧' in s)
+           and ('湿度' in s)
+           and not (('调到' in s or '调高' in s or '调低' in s or '调至' in s or '调一下' in s or '调成' in s) or '开' in s or '关' in s or '风量' in s) }}
+  action:
+    - variables:
+        north: "{{ '北卧' in trigger.to_state.state }}"
+        room: "{{ '北卧' if north else '南卧' }}"
+    - service: shell_command.midea_humidity
+      data:
+        room: "{{ room }}"
+      response_variable: humidity_result
+    - variables:
+        out: "{{ humidity_result.stdout | default('') }}"
+        hum: >-
+          {{ out.split('indoor_humidity=')[1].split()[0] if 'indoor_humidity=' in out else none }}
+    - service: text.set_value
+      target:
+        entity_id: text.xiaomi_lx06_51a0_play_text
+      data:
+        value: >-
+          {% if hum is not none %}{{ room }}空调当前湿度{{ hum }}%{% else %}查询不到{{ room }}空调湿度{% endif %}
+
+
+- id: voice_ac_status
+  alias: 小爱语音空调状态查询
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.xiaomi_lx06_51a0_conversation
+    - platform: state
+      entity_id: input_text.test_trigger
+  condition:
+    - condition: template
+      value_template: >-
+        {% set s = trigger.to_state.state or '' %}
+        {{ ('南卧' in s or '北卧' in s)
+           and ('状态' in s or '怎么样' in s or '看看' in s)
+           and not (('调到' in s or '调高' in s or '调低' in s or '调至' in s or '调一下' in s or '调成' in s) or '开' in s or '关' in s or '风量' in s
+                    or '湿度' in s or '度' in s) }}
+  action:
+    - variables:
+        north: "{{ '北卧' in trigger.to_state.state }}"
+        e: "{{ 'climate.bei_wo_kong_diao' if north else 'climate.nan_wo_kong_diao' }}"
+        room: "{{ '北卧' if north else '南卧' }}"
+    - service: shell_command.midea_humidity
+      data:
+        room: "{{ room }}"
+      response_variable: humidity_result
+    - service: shell_command.midea_outdoor
+      data:
+        room: "{{ room }}"
+      response_variable: outdoor_result
+    - variables:
+        hum: >-
+          {{ humidity_result.stdout.split('indoor_humidity=')[1].split()[0] if 'indoor_humidity=' in (humidity_result.stdout|default('')) else none }}
+        outdoor: >-
+          {{ outdoor_result.stdout.split('outdoor=')[1].split()[0] if 'outdoor=' in (outdoor_result.stdout|default('')) else none }}
+    - service: text.set_value
+      target:
+        entity_id: text.xiaomi_lx06_51a0_play_text
+      data:
+        value: >-
+          {% set md = states(e) %}{% set t = state_attr(e, 'temperature') %}{% set fn = state_attr(e, 'fan_mode') %}{% set c = state_attr(e, 'current_temperature') %}{% set moden = {'cool':'制冷','heat':'制热','dry':'除湿','fan_only':'送风','auto':'自动','off':'关机'}.get(md, md) %}{% set fann = {'auto':'自动','low':'低风','mid':'中风','high':'高风'}.get(fn, fn) %}{{ room }}空调{{ '开着' if md != 'off' else '关着' }}{% if md != 'off' %}，{{ moden }}{% if t is not none %}{{ '%.0f'|format(t) }}度{% endif %}，风速{{ fann }}{% endif %}{% if c is not none %}，当前室温{{ '%.0f'|format(c) if (c % 1)==0 else '%.1f'|format(c) }}度{% endif %}{% if hum is not none %}，湿度{{ hum }}%{% endif %}{% if outdoor is not none %}，室外{{ '%.0f'|format(outdoor|float) if (outdoor|float % 1)==0 else '%.1f'|format(outdoor|float) }}度{% endif %}
+
+
+- id: voice_ac_mode
+  alias: 小爱语音空调模式风速查询
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.xiaomi_lx06_51a0_conversation
+    - platform: state
+      entity_id: input_text.test_trigger
+  condition:
+    - condition: template
+      value_template: >-
+        {% set s = trigger.to_state.state or '' %}
+        {{ ('南卧' in s or '北卧' in s)
+           and ('模式' in s or '风速' in s or '风量' in s)
+           and not (('调到' in s or '调高' in s or '调低' in s or '调至' in s or '调一下' in s or '调成' in s) or '开' in s or '关' in s or '好热' in s or '好冷' in s
+                    or '湿度' in s or '室外' in s) }}
+  action:
+    - variables:
+        north: "{{ '北卧' in trigger.to_state.state }}"
+        e: "{{ 'climate.bei_wo_kong_diao' if north else 'climate.nan_wo_kong_diao' }}"
+        room: "{{ '北卧' if north else '南卧' }}"
+    - service: text.set_value
+      target:
+        entity_id: text.xiaomi_lx06_51a0_play_text
+      data:
+        value: >-
+          {% set md = states(e) %}{% set t = state_attr(e, 'temperature') %}{% set fn = state_attr(e, 'fan_mode') %}{% set moden = {'cool':'制冷','heat':'制热','dry':'除湿','fan_only':'送风','auto':'自动','off':'关机'}.get(md, md) %}{% set fann = {'auto':'自动','low':'低风','mid':'中风','high':'高风'}.get(fn, fn) %}{{ room }}空调{% if md == 'off' %}关着{% else %}现在是{{ moden }}{% if t is not none %}，{{ '%.0f'|format(t) }}度{% endif %}，风速{{ fann }}{% endif %}
+
+
+- id: voice_ac_outdoor
+  alias: 小爱语音空调室外温度查询
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: sensor.xiaomi_lx06_51a0_conversation
+    - platform: state
+      entity_id: input_text.test_trigger
+  condition:
+    - condition: template
+      value_template: >-
+        {% set s = trigger.to_state.state or '' %}
+        {{ ('南卧' in s or '北卧' in s)
+           and ('室外' in s)
+           and not (('调到' in s or '调高' in s or '调低' in s or '调至' in s or '调一下' in s or '调成' in s) or '开' in s or '关' in s or '湿度' in s) }}
+  action:
+    - variables:
+        north: "{{ '北卧' in trigger.to_state.state }}"
+        room: "{{ '北卧' if north else '南卧' }}"
+    - service: shell_command.midea_outdoor
+      data:
+        room: "{{ room }}"
+      response_variable: outdoor_result
+    - variables:
+        outdoor: >-
+          {{ outdoor_result.stdout.split('outdoor=')[1].split()[0] if 'outdoor=' in (outdoor_result.stdout|default('')) else none }}
+    - service: text.set_value
+      target:
+        entity_id: text.xiaomi_lx06_51a0_play_text
+      data:
+        value: >-
+          {% if outdoor is not none %}{{ room }}空调室外{{ '%.0f'|format(outdoor|float) if (outdoor|float % 1)==0 else '%.1f'|format(outdoor|float) }}度{% else %}查询不到{{ room }}空调室外温度{% endif %}

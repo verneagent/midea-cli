@@ -1,0 +1,10 @@
+{
+  "domain": "midea_ac",
+  "name": "Midea AC Cloud",
+  "version": "1.0.0",
+  "requirements": [],
+  "dependencies": [],
+  "codeowners": [],
+  "iot_class": "cloud_polling",
+  "documentation": "https://localhost/midea_ac"
+}
